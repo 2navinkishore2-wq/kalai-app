@@ -21,6 +21,7 @@ import {
 import { useApp } from '../store/AppContext';
 import { formatINR, formatDate, formatLongDate, formatTime, todayISO } from '../lib/format';
 import { dashboardStats, dailySales, weeklySales, monthlySales } from '../services/analytics';
+import { cashPosition } from '../lib/skflex';
 import { Avatar, Card, EmptyState, PageHeader, StatCard, StatusBadge, Tabs, Button } from '../components/ui';
 import { AreaChart, BarChart } from '../components/charts';
 import { logoSrc } from '../lib/logo';
@@ -46,6 +47,13 @@ export function DashboardPage() {
     // Archived customers are hidden from counts; their invoices still count.
     () => dashboardStats(app.bills, app.customers.filter((c) => c.archived !== true), app.payments, today),
     [app.bills, app.customers, app.payments, today]
+  );
+
+  // One shared calculation for Dashboard, Reports, Android and Windows.
+  // Primary “Cash Received” is the net balance left after actually paid expenses.
+  const cash = useMemo(
+    () => cashPosition(app.payments, app.expenses, app.skflexExpenses, app.settings.openingCashBalance),
+    [app.payments, app.expenses, app.skflexExpenses, app.settings.openingCashBalance]
   );
 
   const daily = useMemo(() => dailySales(app.bills, today, 14), [app.bills, today]);
@@ -91,8 +99,9 @@ export function DashboardPage() {
       <div className="grid grid-stats" style={{ marginBottom: 14 }}>
         <StatCard label={t('todaysSales', lang)} value={formatINR(stats.todaySales)} icon={<IndianRupee size={16} />} tone="brand" hint={`${stats.todayBills} bill${stats.todayBills === 1 ? '' : 's'} today`} onClick={() => navigate('/bills')} />
         <StatCard label={t('billsToday', lang)} value={String(stats.todayBills)} icon={<ReceiptText size={16} />} tone="blue" hint="Saved invoices" onClick={() => navigate('/bills')} />
-        <StatCard label={t('cashToday', lang)} value={formatINR(stats.cashToday)} icon={<Banknote size={16} />} tone="green" hint="Cash collections" onClick={() => navigate('/payments')} />
-        <StatCard label={t('upiToday', lang)} value={formatINR(stats.upiToday)} icon={<Smartphone size={16} />} tone="gold" hint="UPI collections" onClick={() => navigate('/payments')} />
+        <StatCard label={t('remainingCash', lang)} value={formatINR(cash.totalAvailable)} icon={<Banknote size={16} />} tone={cash.totalAvailable < 0 ? 'red' : 'green'} hint={`Opening ${formatINR(cash.openingCash)} + receipts ${formatINR(cash.customerReceipts)} − paid ${formatINR(cash.totalPaidOut)}`} onClick={() => navigate('/reports')} />
+        <StatCard label={t('actualReceipts', lang)} value={formatINR(cash.customerReceipts)} icon={<WalletCards size={16} />} tone="blue" hint="Historical customer receipts, never reduced by expenses" onClick={() => navigate('/payments')} />
+        <StatCard label={t('upiToday', lang)} value={formatINR(stats.upiToday)} icon={<Smartphone size={16} />} tone="gold" hint="UPI collections today" onClick={() => navigate('/payments')} />
         <StatCard label={t('creditPending', lang)} value={formatINR(stats.pending)} icon={<CreditCard size={16} />} tone="red" hint="Today's unpaid balance" onClick={() => navigate('/bills')} />
         <StatCard label={t('totalCustomers', lang)} value={String(stats.customers)} icon={<Users size={16} />} tone="slate" hint="All customers" onClick={() => navigate('/customers')} />
         <StatCard label={t('monthSales', lang)} value={formatINR(stats.monthSales)} icon={<TrendingUp size={16} />} tone="green" hint="Current month" onClick={() => navigate('/reports')} />

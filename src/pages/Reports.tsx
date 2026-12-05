@@ -165,11 +165,14 @@ export function ReportsPage() {
         ['Supplier outstanding payable (all time)', pdfMoney(supplier.outstanding)],
         ['Gross margin after SK Flex (period)', pdfMoney(round2(sales - periodSupplierCost))],
         ['Opening cash', pdfMoney(cash.openingCash)],
+        ['Actual customer receipts (all time)', pdfMoney(cash.customerReceipts)],
         ['Customer receipts by cash', pdfMoney(cash.cashIn)],
         ['Customer receipts by bank/UPI', pdfMoney(cash.bankIn)],
-        ['Cash balance (all time)', pdfMoney(cash.cashBalance)],
-        ['Bank/UPI balance (all time)', pdfMoney(cash.bankBalance)],
-        ['Total available', pdfMoney(cash.totalAvailable)]
+        ['Paid shop expenses (all time)', pdfMoney(cash.regularExpensesPaid)],
+        ['Paid SK Flex expenses (all time)', pdfMoney(cash.supplierPaid)],
+        ['Remaining cash (all time)', pdfMoney(cash.totalAvailable)],
+        ['Cash on hand (all time)', pdfMoney(cash.cashBalance)],
+        ['Bank/UPI balance (all time)', pdfMoney(cash.bankBalance)]
       ],
       numericColumns: [1]
     }
@@ -262,12 +265,16 @@ export function ReportsPage() {
           <StatCard label="Supplier paid (period)" value={formatINR(periodSupplierPaid)} icon={<Wallet size={16} />} tone="green" hint="Only actual SK Flex payments" />
           <StatCard label="Supplier payable" value={formatINR(supplier.outstanding)} icon={<ReceiptText size={16} />} tone={supplier.outstanding > 0 ? 'gold' : 'green'} hint={`${supplier.unpaidCount} unpaid · ${supplier.partialCount} partial`} />
           <StatCard label="Gross margin after SK Flex" value={formatINR(round2(sales - periodSupplierCost))} icon={<TrendingUp size={16} />} tone={sales - periodSupplierCost >= 0 ? 'green' : 'red'} hint="Invoice value − SK Flex cost (period)" />
-          <StatCard label="Cash balance" value={formatINR(cash.cashBalance)} icon={<WalletCards size={16} />} tone="brand" hint={`Opening ${formatINR(cash.openingCash)} + cash in − paid out`} />
-          <StatCard label="Bank / UPI balance" value={formatINR(cash.bankBalance)} icon={<WalletCards size={16} />} tone="blue" hint={`Total available ${formatINR(cash.totalAvailable)}`} />
+          <StatCard label="Remaining cash (all time)" value={formatINR(cash.totalAvailable)} icon={<WalletCards size={16} />} tone={cash.totalAvailable < 0 ? 'red' : 'brand'} hint={`Opening ${formatINR(cash.openingCash)} + receipts ${formatINR(cash.customerReceipts)} − paid ${formatINR(cash.totalPaidOut)}`} />
+          <StatCard label="Actual customer receipts (all time)" value={formatINR(cash.customerReceipts)} icon={<WalletCards size={16} />} tone="green" hint="Historical receipts, never reduced by expenses" />
+          <StatCard label="Cash on hand (all time)" value={formatINR(cash.cashBalance)} icon={<WalletCards size={16} />} tone={cash.cashBalance < 0 ? 'red' : 'brand'} hint="Physical cash after paid cash expenses" />
+          <StatCard label="Bank / UPI (all time)" value={formatINR(cash.bankBalance)} icon={<WalletCards size={16} />} tone={cash.bankBalance < 0 ? 'red' : 'blue'} hint={`Other ${formatINR(cash.otherBalance)} · Remaining ${formatINR(cash.totalAvailable)}`} />
         </div>
         <SectionNote tone="info">
-          Creating a SK Flex expense never reduces cash — only a supplier payment does. “Payments received” above remains actual customer receipts
-          and is never reduced by expenses. Cash and Bank/UPI are shown separately; their sum is the total available balance.
+          “Remaining cash” is the shared balance used by the Dashboard: opening cash + actual customer receipts − actual paid expenses. Creating an unpaid
+          expense never reduces it; marking an expense paid or recording a supplier payment deducts the actual payment once. “Actual customer receipts”
+          stays separate and is never reduced by expenses. Negative balances are shown as negative, never clamped to zero. Cash on hand and Bank/UPI are
+          the account breakdown of the same balance.
         </SectionNote>
       </Card>
 

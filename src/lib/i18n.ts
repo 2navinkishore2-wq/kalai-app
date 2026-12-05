@@ -19,6 +19,8 @@ const D: Dict = {
   todaysSales: { en: "Today's Sales", ta: 'இன்றைய விற்பனை' },
   billsToday: { en: 'Bills Today', ta: 'இன்றைய பில்கள்' },
   cashToday: { en: 'Cash Received', ta: 'இன்று பணம்' },
+  remainingCash: { en: 'Cash Received', ta: 'மீதமுள்ள பணம்' },
+  actualReceipts: { en: 'Actual Customer Receipts', ta: 'வாடிக்கையாளர் பெற்ற பணம்' },
   upiToday: { en: 'UPI Received', ta: 'இன்று UPI' },
   creditPending: { en: 'Credit / Pending', ta: 'கடன் / நிலுவை' },
   totalCustomers: { en: 'Total Customers', ta: 'மொத்த வாடிக்கையாளர்' },

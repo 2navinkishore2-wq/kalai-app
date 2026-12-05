@@ -450,6 +450,7 @@ function regularExpensePaid(expense: Expense): boolean {
 }
 
 export interface CashPosition {
+  /** Actual historical customer receipts. Never reduced by expenses. */
   customerReceipts: number;
   cashIn: number;
   bankIn: number;
@@ -457,12 +458,18 @@ export interface CashPosition {
   supplierPaid: number;
   supplierPaidCash: number;
   supplierPaidBank: number;
+  supplierPaidOther: number;
   regularExpensesPaid: number;
   regularPaidCash: number;
   regularPaidBank: number;
+  regularPaidOther: number;
+  /** Opening cash + all actual receipts − all actual paid expenses. */
+  totalPaidOut: number;
   openingCash: number;
   cashBalance: number;
   bankBalance: number;
+  otherBalance: number;
+  /** Net remaining cash across cash, bank/UPI and other. May be negative. */
   totalAvailable: number;
 }
 
@@ -489,31 +496,40 @@ export function cashPosition(
   let supplierPaid = 0;
   let supplierPaidCash = 0;
   let supplierPaidBank = 0;
+  let supplierPaidOther = 0;
   // Payments stay in the cash history even if the expense is later reversed:
   // the money did leave the business unless a refund is recorded separately.
+  // Only payment records are read here; stale `paid`/`balance` fields from an
+  // offline write can never double-count a deduction.
   for (const expense of skflexExpenses) {
     for (const payment of expense.payments || []) {
       supplierPaid += payment.amount;
       const bucket = cashBucket(payment.method);
       if (bucket === 'cash') supplierPaidCash += payment.amount;
       else if (bucket === 'bank') supplierPaidBank += payment.amount;
+      else supplierPaidOther += payment.amount;
     }
   }
 
   let regularExpensesPaid = 0;
   let regularPaidCash = 0;
   let regularPaidBank = 0;
+  let regularPaidOther = 0;
   for (const expense of regularExpenses) {
     if (!regularExpensePaid(expense)) continue;
     regularExpensesPaid += expense.amount;
     const bucket = cashBucket(expense.method);
     if (bucket === 'cash') regularPaidCash += expense.amount;
     else if (bucket === 'bank') regularPaidBank += expense.amount;
+    else regularPaidOther += expense.amount;
   }
 
   const opening = Number.isFinite(openingCash) ? openingCash : 0;
   const cashBalance = round2(opening + cashIn - supplierPaidCash - regularPaidCash);
   const bankBalance = round2(bankIn - supplierPaidBank - regularPaidBank);
+  // “Other” is still real money received/paid (card, wallet), so keeping it in
+  // its own bucket makes totalAvailable exactly opening + receipts − paid out.
+  const otherBalance = round2(otherIn - supplierPaidOther - regularPaidOther);
   return {
     customerReceipts: round2(cashIn + bankIn + otherIn),
     cashIn: round2(cashIn),
@@ -522,13 +538,17 @@ export function cashPosition(
     supplierPaid: round2(supplierPaid),
     supplierPaidCash: round2(supplierPaidCash),
     supplierPaidBank: round2(supplierPaidBank),
+    supplierPaidOther: round2(supplierPaidOther),
     regularExpensesPaid: round2(regularExpensesPaid),
     regularPaidCash: round2(regularPaidCash),
     regularPaidBank: round2(regularPaidBank),
+    regularPaidOther: round2(regularPaidOther),
+    totalPaidOut: round2(supplierPaid + regularExpensesPaid),
     openingCash: round2(opening),
     cashBalance,
     bankBalance,
-    totalAvailable: round2(cashBalance + bankBalance)
+    otherBalance,
+    totalAvailable: round2(cashBalance + bankBalance + otherBalance)
   };
 }
 

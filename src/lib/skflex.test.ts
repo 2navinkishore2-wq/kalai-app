@@ -363,3 +363,126 @@ describe('SK Flex totals and cash tracking', () => {
     expect(supplierDimensions(expense())).toBe('10×10 ft · 100 sq.ft');
   });
 });
+
+describe('Remaining cash after paid expenses', () => {
+  const shopExpense = (overrides: Partial<Expense> = {}): Expense => ({
+    id: 'shop-1',
+    title: 'Tea',
+    category: 'Other',
+    amount: 100,
+    date: '2026-12-01',
+    method: 'Cash',
+    notes: '',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z',
+    ...overrides
+  });
+
+  const receipt = (amount: number, method: Payment['method'] = 'Cash'): Payment => ({
+    id: `r-${amount}-${method}`,
+    customerId: null,
+    customerName: 'Ramesh',
+    billId: null,
+    billNumber: '',
+    amount,
+    date: '2026-12-01',
+    method,
+    reference: '',
+    note: '',
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-01T00:00:00.000Z'
+  });
+
+  it('shows receipts ₹2,000 − paid expenses ₹2,500 = −₹500, not zero', () => {
+    const cash = cashPosition([receipt(2000)], [shopExpense({ amount: 2500 })], [], 0);
+    expect(cash.customerReceipts).toBe(2000);
+    expect(cash.regularExpensesPaid).toBe(2500);
+    expect(cash.totalPaidOut).toBe(2500);
+    expect(cash.totalAvailable).toBe(-500);
+    expect(cash.cashBalance).toBe(-500);
+  });
+
+  it('handles positive and exactly-zero balances', () => {
+    const positive = cashPosition([receipt(2000)], [shopExpense({ amount: 500 })], [], 0);
+    expect(positive.totalAvailable).toBe(1500);
+    const zero = cashPosition([receipt(500)], [shopExpense({ amount: 500 })], [], 0);
+    expect(zero.totalAvailable).toBe(0);
+    expect(Object.is(zero.totalAvailable, -0)).toBe(false);
+  });
+
+  it('includes the opening balance exactly once', () => {
+    const cash = cashPosition([receipt(2000)], [shopExpense({ amount: 500 })], [], 1000);
+    expect(cash.openingCash).toBe(1000);
+    expect(cash.totalAvailable).toBe(2500);
+  });
+
+  it('never deducts an unpaid expense until it is marked paid, then deducts once', () => {
+    const unpaid = shopExpense({ amount: 800, paymentStatus: 'unpaid' });
+    const before = cashPosition([], [unpaid], [], 1000);
+    expect(before.regularExpensesPaid).toBe(0);
+    expect(before.totalAvailable).toBe(1000);
+
+    const paid = { ...unpaid, paymentStatus: 'paid' as const };
+    const after = cashPosition([], [paid], [], 1000);
+    expect(after.regularExpensesPaid).toBe(800);
+    expect(after.totalAvailable).toBe(200);
+  });
+
+  it('treats legacy expenses without a status as already paid', () => {
+    const legacy = shopExpense({ amount: 300 });
+    const explicitlyUnpaid = shopExpense({ id: 'shop-2', amount: 700, paymentStatus: 'unpaid' });
+    const cash = cashPosition([], [legacy, explicitlyUnpaid], [], 0);
+    expect(cash.regularExpensesPaid).toBe(300);
+    expect(cash.totalAvailable).toBe(-300);
+  });
+
+  it('recalculates when a paid expense is edited, unpaid or deleted', () => {
+    const original = shopExpense({ amount: 1000, paymentStatus: 'paid' });
+    expect(cashPosition([], [original], [], 0).totalAvailable).toBe(-1000);
+
+    const edited = { ...original, amount: 1250 };
+    expect(cashPosition([], [edited], [], 0).totalAvailable).toBe(-1250);
+
+    const markedUnpaid = { ...edited, paymentStatus: 'unpaid' as const };
+    expect(cashPosition([], [markedUnpaid], [], 0).totalAvailable).toBe(0);
+
+    expect(cashPosition([], [], [], 0).totalAvailable).toBe(0);
+  });
+
+  it('uses payment records, so stale paid fields from an offline write cannot double-deduct', () => {
+    const stale = expense({ amount: 750, status: 'paid', paid: 750, balance: 0, payments: [] });
+    expect(cashPosition([], [], [stale], 0).supplierPaid).toBe(0);
+    expect(cashPosition([], [], [stale], 0).totalAvailable).toBe(0);
+
+    const staleUnpaidButActuallyPaid = expense({
+      amount: 750,
+      status: 'unpaid',
+      paid: 0,
+      balance: 750,
+      payments: [{ id: 'p1', amount: 250, date: '2026-12-02', method: 'Cash', reference: '', createdAt: '' }]
+    });
+    const cash = cashPosition([], [], [staleUnpaidButActuallyPaid], 0);
+    expect(cash.supplierPaid).toBe(250);
+    expect(cash.totalAvailable).toBe(-250);
+  });
+
+  it('counts Other receipts and Other paid expenses in the remaining balance', () => {
+    const cash = cashPosition(
+      [receipt(500, 'Other')],
+      [shopExpense({ amount: 200, method: 'Other' })],
+      [],
+      0
+    );
+    expect(cash.otherIn).toBe(500);
+    expect(cash.regularPaidOther).toBe(200);
+    expect(cash.otherBalance).toBe(300);
+    expect(cash.totalAvailable).toBe(300);
+  });
+
+  it('keeps actual receipts unchanged while net cash turns negative', () => {
+    const cash = cashPosition([receipt(2000)], [shopExpense({ amount: 2500 })], [], 0);
+    expect(cash.customerReceipts).toBe(2000);
+    expect(cash.cashIn).toBe(2000);
+    expect(cash.totalAvailable).toBe(-500);
+  });
+});
