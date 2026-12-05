@@ -402,6 +402,23 @@ describe('Remaining cash after paid expenses', () => {
     expect(cash.cashBalance).toBe(-500);
   });
 
+  it('matches the owner examples B and C', () => {
+    const exampleB = cashPosition([receipt(5000)], [shopExpense({ amount: 1500 })], [], 0);
+    expect(exampleB.totalAvailable).toBe(3500);
+
+    const unpaidSkFlex = expense({ id: 'sk-c', amount: 750 });
+    const exampleCBefore = cashPosition([receipt(1000)], [], [unpaidSkFlex], 0);
+    expect(exampleCBefore.totalAvailable).toBe(1000);
+
+    const paidSkFlex = expense({
+      id: 'sk-c',
+      amount: 750,
+      payments: [{ id: 'p-c', amount: 750, date: '2026-12-02', method: 'Cash', reference: '', createdAt: '' }]
+    });
+    const exampleCAfter = cashPosition([receipt(1000)], [], [paidSkFlex], 0);
+    expect(exampleCAfter.totalAvailable).toBe(250);
+  });
+
   it('handles positive and exactly-zero balances', () => {
     const positive = cashPosition([receipt(2000)], [shopExpense({ amount: 500 })], [], 0);
     expect(positive.totalAvailable).toBe(1500);
