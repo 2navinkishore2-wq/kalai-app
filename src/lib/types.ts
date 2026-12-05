@@ -112,6 +112,14 @@ export interface BillItem {
   product: ProductKey;
   label: string;
   /**
+   * Internal SK Flex selection (2.0.0+). Set only when the owner ticked
+   * "Add to SK Flex Expense?" for this line. It is never printed on a customer
+   * invoice or receipt and never changes the customer price.
+   */
+  skflexExpense?: boolean;
+  /** Internal SK Flex frame pricing variant chosen for this line. */
+  skflexVariant?: SkFlexFrameVariant;
+  /**
    * Optional "who is this print for" name (1.7.0+). Purely descriptive: it
    * never changes the customer, the rate or any calculation, and older items
    * simply do not have it.
@@ -216,6 +224,88 @@ export interface Expense {
   method: PaymentMethod;
   notes: string;
   attachment?: string;
+  /**
+   * Payment-aware cash tracking (2.0.0+). A missing value is a legacy expense
+   * that was already counted as money spent when it was recorded, so it is
+   * treated as paid and its previous accounting meaning is preserved.
+   */
+  paymentStatus?: 'paid' | 'unpaid';
+  paidDate?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SkFlexFrameVariant = 'Beeding' | '1 Inch' | '1.5 Inch' | '2 Inch';
+
+/** Unpaid / Partially Paid / Paid supplier balance. */
+export type SkFlexStatus = 'unpaid' | 'partial' | 'paid';
+
+export interface SkFlexPayment {
+  id: string;
+  amount: number;
+  date: string;
+  method: Exclude<PaymentMethod, 'Credit'>;
+  reference: string;
+  createdAt: string;
+}
+
+/** One photo-frame price row supplied in the SK PHOTO FRAME price list. */
+export interface SkFlexFramePrice {
+  /** Stable min×max key, e.g. `12x18`; matches the shop's frame sizes. */
+  key: string;
+  label: string;
+  width: number;
+  height: number;
+  /** A missing variant is a price that was NOT supplied — never ₹0. */
+  prices: Partial<Record<SkFlexFrameVariant, number>>;
+}
+
+export interface SkFlexRatesConfig {
+  id: string;
+  /** SK Flex production rate per square foot, independent of selling rates. */
+  rates: Record<'FLEX' | 'STAR' | 'SUNPACK' | 'VINYL', number>;
+  frames: SkFlexFramePrice[];
+  updatedAt?: string;
+}
+
+/**
+ * A supplier production expense owed to SK Flex. Deliberately separate from
+ * customer invoices, customer payments and the shop's own expense list.
+ */
+export interface SkFlexExpense {
+  id: string;
+  providerId: 'SK_FLEX';
+  billId: string | null;
+  billNumber: string;
+  billItemKey: string | null;
+  customerName: string;
+  workDate: string;
+  product: ProductKey;
+  label: string;
+  itemName?: string;
+  widthIn?: number;
+  heightIn?: number;
+  unit?: 'in' | 'cm' | 'ft';
+  areaSqft?: number;
+  frameSizeLabel?: string;
+  frameVariant?: SkFlexFrameVariant;
+  quantity: number;
+  /** Rate actually used, snapshotted so later rate edits never rewrite it. */
+  rate: number;
+  rateUnit: 'sqft' | 'piece';
+  amount: number;
+  status: SkFlexStatus;
+  paid: number;
+  balance: number;
+  payments: SkFlexPayment[];
+  source: 'auto' | 'manual';
+  description?: string;
+  reference?: string;
+  notes?: string;
+  /** Reversal keeps the record and its payment history for the audit trail. */
+  reversed?: boolean;
+  reversedAt?: string;
+  reverseReason?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -296,6 +386,8 @@ export interface BusinessSettings {
   inventoryEnabled: boolean;
   allowNegativeStock: boolean;
   lowStockAlerts: boolean;
+  /** Cash on hand before the first recorded transaction (2.0.0+). */
+  openingCashBalance: number;
   access: AccessSettings;
 }
 

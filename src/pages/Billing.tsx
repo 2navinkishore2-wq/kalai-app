@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Plus, Trash2, Pencil, Save, Search, UserPlus, RotateCcw, Printer, Share2, FilePlus2, AlertTriangle, Info } from 'lucide-react';
 import { useApp } from '../store/AppContext';
-import type { Bill, BillItem, BillPayment, Customer, PaymentMethod, ProductKey } from '../lib/types';
+import type { Bill, BillItem, BillPayment, Customer, PaymentMethod, ProductKey, SkFlexFrameVariant } from '../lib/types';
 import { PAYMENT_METHODS, PRODUCT_KEYS, PRODUCT_NAMES, FRAME_BEADINGS, isSqftProduct, normalizeBeading } from '../lib/constants';
 import { billStatus, computeBillTotals, computeFrame, computeSqft } from '../lib/pricing';
 import { formatINR, formatDate, isValidPhone, todayISO } from '../lib/format';
@@ -10,6 +10,8 @@ import { round2, sum } from '../lib/money';
 import { itemKey } from '../lib/ids';
 import { ITEM_NAME_MAX, cleanItemName } from '../lib/itemName';
 import { createBill, updateBill } from '../services/bills';
+import { createAutoExpensesForBill } from '../services/skflex';
+import { SK_FLEX_FRAME_VARIANTS, beadingToFrameVariant, quoteBillItem } from '../lib/skflex';
 import { createCustomer, findSimilarCustomers, searchCustomers } from '../services/customers';
 import { addAudit } from '../services/audit';
 import { Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, SearchInput, Select, SectionNote, StatusBadge, useToast } from '../components/ui';
@@ -283,6 +285,30 @@ export function BillingPage() {
     setFormError('');
   };
 
+  const removeItem = (it: BillItem) => {
+    const billKey = editing?.id || savedId;
+    const linked = !!billKey && app.skflexExpenses.some((e) => !e.reversed && e.billId === billKey && e.billItemKey === it.key);
+    setItems((prev) => prev.filter((x) => x.key !== it.key));
+    if (linked) {
+      toast('Item removed from the bill. Its SK Flex expense is kept — reverse it in Expenses → SK Flex if the job was cancelled.', 'warn');
+    }
+  };
+
+  const toggleSkflex = (it: BillItem, checked: boolean) => {
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.key !== it.key) return item;
+        const next: BillItem = { ...item, skflexExpense: checked };
+        if (item.product === 'FRAME') next.skflexVariant = item.skflexVariant || beadingToFrameVariant(item.beading);
+        return next;
+      })
+    );
+  };
+
+  const setSkflexVariant = (key: string, variant: SkFlexFrameVariant) => {
+    setItems((prev) => prev.map((item) => (item.key === key ? { ...item, skflexVariant: variant } : item)));
+  };
+
   const editItem = (it: BillItem) => {
     setEditingKey(it.key);
     const unit: Unit = it.unit || 'in';
@@ -456,8 +482,15 @@ export function BillingPage() {
   };
 
   const save = async (action: 'save' | 'print' | 'share' | 'new' = 'save') => {
+    if (saving) return;
     if (items.length === 0) return toast('Add at least one item to the bill.', 'warn');
     if (paid > totals.total + 0.009 && !editing) return toast('Payments cannot exceed the bill total.', 'warn');
+    // An internal SK Flex selection must have a real supplier price. Nothing is
+    // invented, and the customer bill itself is never changed by this check.
+    for (const item of items.filter((i) => i.skflexExpense === true)) {
+      const quote = quoteBillItem(item, app.skflexRates);
+      if (!quote.ok) return toast(`SK Flex expense for ${item.label}: ${quote.reason}`, 'warn');
+    }
     setSaving(true);
     try {
       const draft = {
@@ -489,6 +522,21 @@ export function BillingPage() {
         toast(`Bill ${bill.number} saved`, 'success');
       }
       if (!billId) return;
+      // Supplier expenses are created only for lines the owner ticked. The
+      // deterministic ID makes a repeat save a no-op instead of a duplicate.
+      if (billForAction && items.some((i) => i.skflexExpense === true)) {
+        try {
+          const result = await createAutoExpensesForBill(app.service, billForAction, app.skflexRates, app.user);
+          if (result.created > 0) {
+            toast(`${result.created} SK Flex expense${result.created === 1 ? '' : 's'} recorded as unpaid`, 'success');
+          }
+          if (result.problems.length > 0) {
+            toast(`Bill saved. SK Flex: ${result.problems.join('; ')}`, 'warn');
+          }
+        } catch (e) {
+          toast(`Bill saved. The SK Flex expense could not be recorded: ${(e as Error).message}`, 'warn');
+        }
+      }
       if (action === 'new') {
         resetAll();
         setNewConfirm(false);
@@ -785,34 +833,77 @@ export function BillingPage() {
                     <tr><th>Item</th><th>Size / area</th><th className="num">Qty</th><th className="num">Rate</th><th className="num">Amount</th><th className="actions">Actions</th></tr>
                   </thead>
                   <tbody>
-                    {items.map((it) => (
-                      <tr key={it.key}>
-                        <td data-label="Item">
-                          <div className="cell-main">{it.label}</div>
-                          {it.itemName ? <div className="cell-sub" style={{ fontWeight: 650, color: 'var(--text-2)' }}>For: {it.itemName}</div> : null}
-                          <div className="cell-sub">{it.note}</div>
-                        </td>
-                        <td data-label="Size / area">
-                          {it.product === 'FRAME' ? (
-                            <>
-                              {it.frameSizeLabel}
-                              {it.beading ? <div className="cell-sub">Beading: {it.beading}</div> : null}
-                            </>
-                          ) : it.product === 'CUSTOM' ? (
-                            <>{it.customUnit || '—'}</>
-                          ) : (
-                            <>{itemDimensions(it)} · {it.areaSqft} sq.ft</>
-                          )}
-                        </td>
-                        <td className="num" data-label="Qty">{it.qty}</td>
-                        <td className="num" data-label="Rate">{formatINR(it.rate)}</td>
-                        <td className="num" data-label="Amount"><b>{formatINR(it.amount)}</b></td>
-                        <td className="actions">
-                          <button className="icon-btn" onClick={() => editItem(it)} title="Edit item"><Pencil size={14} /></button>
-                          <button className="icon-btn danger" style={{ marginLeft: 6 }} onClick={() => setItems((prev) => prev.filter((x) => x.key !== it.key))} title="Remove item"><Trash2 size={14} /></button>
-                        </td>
-                      </tr>
-                    ))}
+                    {items.map((it) => {
+                      const skflexQuote = it.product === 'CUSTOM' ? null : quoteBillItem(it, app.skflexRates);
+                      const billKey = editing?.id || savedId;
+                      const linked = !!billKey && app.skflexExpenses.some((e) => !e.reversed && e.billId === billKey && e.billItemKey === it.key);
+                      return (
+                        <Fragment key={it.key}>
+                          <tr>
+                            <td data-label="Item">
+                              <div className="cell-main">{it.label}</div>
+                              {it.itemName ? <div className="cell-sub" style={{ fontWeight: 650, color: 'var(--text-2)' }}>For: {it.itemName}</div> : null}
+                              <div className="cell-sub">{it.note}</div>
+                            </td>
+                            <td data-label="Size / area">
+                              {it.product === 'FRAME' ? (
+                                <>
+                                  {it.frameSizeLabel}
+                                  {it.beading ? <div className="cell-sub">Beading: {it.beading}</div> : null}
+                                </>
+                              ) : it.product === 'CUSTOM' ? (
+                                <>{it.customUnit || '—'}</>
+                              ) : (
+                                <>{itemDimensions(it)} · {it.areaSqft} sq.ft</>
+                              )}
+                            </td>
+                            <td className="num" data-label="Qty">{it.qty}</td>
+                            <td className="num" data-label="Rate">{formatINR(it.rate)}</td>
+                            <td className="num" data-label="Amount"><b>{formatINR(it.amount)}</b></td>
+                            <td className="actions">
+                              <button className="icon-btn" onClick={() => editItem(it)} title="Edit item"><Pencil size={14} /></button>
+                              <button className="icon-btn danger" style={{ marginLeft: 6 }} onClick={() => removeItem(it)} title="Remove item"><Trash2 size={14} /></button>
+                            </td>
+                          </tr>
+                          {it.product !== 'CUSTOM' ? (
+                            <tr>
+                              <td colSpan={6} style={{ background: 'var(--surface-2)', borderTop: 0 }}>
+                                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                                  <label className="check" style={{ margin: 0 }}>
+                                    <input type="checkbox" checked={it.skflexExpense === true} onChange={(e) => toggleSkflex(it, e.target.checked)} />
+                                    Add to SK Flex Expense? / <span lang="ta">SK Flex செலவில் சேர்க்கவா?</span>
+                                  </label>
+                                  {it.product === 'FRAME' && it.skflexExpense ? (
+                                    <Select
+                                      style={{ maxWidth: 140 }}
+                                      value={it.skflexVariant || beadingToFrameVariant(it.beading)}
+                                      onChange={(e) => setSkflexVariant(it.key, e.target.value as SkFlexFrameVariant)}
+                                      aria-label="SK Flex frame price variant"
+                                    >
+                                      {SK_FLEX_FRAME_VARIANTS.map((variant) => <option key={variant} value={variant}>{variant}</option>)}
+                                    </Select>
+                                  ) : null}
+                                  {it.skflexExpense ? (
+                                    <span className="small">
+                                      Internal SK Flex cost:{' '}
+                                      <b>{skflexQuote?.ok ? formatINR(skflexQuote.amount) : '—'}</b>
+                                      {skflexQuote?.ok
+                                        ? ` · ${formatINR(skflexQuote.rate)}${skflexQuote.rateUnit === 'piece' ? '/piece' : '/sq.ft'} × ${it.qty}`
+                                        : null}
+                                    </span>
+                                  ) : null}
+                                  {it.skflexExpense && skflexQuote && !skflexQuote.ok ? (
+                                    <span className="small" style={{ color: 'var(--red)' }}>{skflexQuote.reason} Set it in Products &amp; Rates.</span>
+                                  ) : null}
+                                  {linked ? <span className="pill pill-green">Linked to SK Flex</span> : null}
+                                  <span className="muted small">Internal only — never printed on the customer invoice.</span>
+                                </div>
+                              </td>
+                            </tr>
+                          ) : null}
+                        </Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

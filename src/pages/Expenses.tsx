@@ -6,20 +6,33 @@ import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from '../lib/constants';
 import { createExpense, deleteExpense, updateExpense } from '../services/expenses';
 import { expenseTotal, expensesByCategory, monthRange } from '../services/analytics';
 import { csvEscape, downloadText, formatDate, formatINR, todayISO } from '../lib/format';
-import { Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, SearchInput, SectionNote, Select, StatCard, useToast } from '../components/ui';
+import { Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, PageHeader, Pill, SearchInput, SectionNote, Select, StatCard, Tabs, useToast } from '../components/ui';
+import { SkFlexPanel } from './SkFlexPanel';
 
-const emptyForm = (): { title: string; category: ExpenseCategory; amount: string; date: string; method: PaymentMethod; notes: string } => ({
+type ExpenseForm = {
+  title: string;
+  category: ExpenseCategory;
+  amount: string;
+  date: string;
+  method: PaymentMethod;
+  notes: string;
+  paymentStatus: 'paid' | 'unpaid';
+};
+
+const emptyForm = (): ExpenseForm => ({
   title: '',
   category: 'Material Purchase',
   amount: '',
   date: todayISO(),
   method: 'Cash',
-  notes: ''
+  notes: '',
+  paymentStatus: 'paid'
 });
 
 export function ExpensesPage() {
   const app = useApp();
   const toast = useToast();
+  const [tab, setTab] = useState<'shop' | 'skflex'>('shop');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<'' | ExpenseCategory>('');
   const [from, setFrom] = useState('');
@@ -69,7 +82,8 @@ export function ExpensesPage() {
       amount: String(expense.amount),
       date: expense.date,
       method: expense.method,
-      notes: expense.notes || ''
+      notes: expense.notes || '',
+      paymentStatus: expense.paymentStatus === 'unpaid' ? 'unpaid' : 'paid'
     });
     setError('');
     setOpen(true);
@@ -139,13 +153,26 @@ export function ExpensesPage() {
         subtitle="Track material purchases, rent, power, transport and every shop cost."
         eyebrow="COSTS"
         actions={
-          <>
-            <Button variant="ghost" onClick={exportCsv} disabled={filtered.length === 0}><Download size={16} /> Export CSV</Button>
-            <Button onClick={openAdd}><Plus size={16} /> Add Expense</Button>
-          </>
+          tab === 'shop' ? (
+            <>
+              <Button variant="ghost" onClick={exportCsv} disabled={filtered.length === 0}><Download size={16} /> Export CSV</Button>
+              <Button onClick={openAdd}><Plus size={16} /> Add Expense</Button>
+            </>
+          ) : undefined
         }
       />
 
+      <Tabs<'shop' | 'skflex'>
+        tabs={[
+          { key: 'shop', label: 'Shop expenses', count: app.expenses.length },
+          { key: 'skflex', label: 'SK Flex', count: app.skflexExpenses.length }
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+
+      {tab === 'skflex' ? <SkFlexPanel /> : (
+      <>
       <div className="grid grid-4" style={{ marginBottom: 14 }}>
         <StatCard label="Expenses shown" value={formatINR(total)} icon={<TrendingDown size={16} />} tone="red" hint={`${filtered.length} record${filtered.length === 1 ? '' : 's'}`} />
         <StatCard label="This month" value={formatINR(monthTotal)} icon={<CalendarDays size={16} />} tone="brand" hint="Current month to date" />
@@ -175,7 +202,7 @@ export function ExpensesPage() {
         ) : (
           <div className="table-wrap">
             <table className="tbl stack-cards">
-              <thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Method</th><th className="num">Amount</th><th className="actions"></th></tr></thead>
+              <thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Method</th><th>Status</th><th className="num">Amount</th><th className="actions"></th></tr></thead>
               <tbody>
                 {filtered.map((e) => (
                   <tr key={e.id}>
@@ -183,6 +210,9 @@ export function ExpensesPage() {
                     <td data-label="Expense"><div className="cell-main">{e.title}</div>{e.notes ? <div className="cell-sub">{e.notes}</div> : null}</td>
                     <td data-label="Category"><span className="pill">{e.category}</span></td>
                     <td data-label="Method">{e.method}</td>
+                    <td data-label="Status">
+                      {e.paymentStatus === 'unpaid' ? <Pill tone="red">Unpaid</Pill> : <Pill tone="green">Paid</Pill>}
+                    </td>
                     <td className="num" data-label="Amount"><b>{formatINR(e.amount)}</b></td>
                     <td className="actions" data-label="">
                       <button className="icon-btn" title="Edit expense" onClick={() => openEdit(e)}><Pencil size={14} /></button>
@@ -244,12 +274,21 @@ export function ExpensesPage() {
               {PAYMENT_METHODS.filter((m) => m !== 'Credit').map((m) => <option key={m} value={m}>{m}</option>)}
             </Select>
           </Field>
+          <Field label="Payment status" hint="Unpaid does not reduce cash">
+            <Select value={form.paymentStatus} onChange={(e) => setForm({ ...form, paymentStatus: e.target.value as 'paid' | 'unpaid' })}>
+              <option value="paid">Paid — money already spent</option>
+              <option value="unpaid">Unpaid — payable later</option>
+            </Select>
+          </Field>
         </div>
         <div style={{ marginTop: 10 }}>
           <Field label="Notes" hint="Optional"><textarea className="textarea" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} maxLength={300} /></Field>
         </div>
         {error ? <div className="form-error" style={{ marginTop: 8 }}>{error}</div> : null}
-        <SectionNote tone="info">Expenses are used in the Reports profit estimate. Deleting an expense is recorded in the audit trail.</SectionNote>
+        <SectionNote tone="info">
+          Expenses are used in the Reports profit estimate. Only a <b>Paid</b> expense reduces the cash balance; an <b>Unpaid</b> expense is a
+          recorded cost that has not left the account yet. Deleting an expense is recorded in the audit trail.
+        </SectionNote>
       </Modal>
 
       <ConfirmDialog
@@ -261,6 +300,8 @@ export function ExpensesPage() {
         onConfirm={() => void doDelete()}
         onCancel={() => setRemove(null)}
       />
+      </>
+      )}
     </div>
   );
 }

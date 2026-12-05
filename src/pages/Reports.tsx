@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BarChart3, CalendarRange, Download, FileText, IndianRupee, ReceiptText, TrendingDown, TrendingUp, WalletCards } from 'lucide-react';
+import { BarChart3, CalendarRange, Download, FileText, IndianRupee, ReceiptText, TrendingDown, TrendingUp, Truck, Wallet, WalletCards } from 'lucide-react';
 import { useApp } from '../store/AppContext';
 import { addDaysISO, csvEscape, downloadText, formatDate, formatINR, monthKey, startOfMonth, todayISO } from '../lib/format';
 import { round2, sum } from '../lib/money';
@@ -15,6 +15,7 @@ import {
   profitEstimate
 } from '../services/analytics';
 import { downloadReportPdf, pdfMoney, type ReportSection } from '../services/pdf';
+import { cashPosition, skFlexSummary, supplierPaymentsInRange } from '../lib/skflex';
 import { Button, Card, EmptyState, Field, Input, PageHeader, SectionNote, StatCard, useToast } from '../components/ui';
 import { AreaChart, BarChart, Donut } from '../components/charts';
 
@@ -71,8 +72,21 @@ export function ReportsPage() {
   const collected = useMemo(() => round2(sum(rangePayments.map((p) => p.amount))), [rangePayments]);
   const outstanding = useMemo(() => round2(sum(rangeBills.map((b) => b.balance))), [rangeBills]);
   const profit = useMemo(
-    () => profitEstimate(app.bills, app.products, app.expenses, from || '0000-01-01', to || '9999-12-31'),
-    [app.bills, app.products, app.expenses, from, to]
+    () => profitEstimate(app.bills, app.products, app.expenses, from || '0000-01-01', to || '9999-12-31', app.skflexExpenses),
+    [app.bills, app.products, app.expenses, app.skflexExpenses, from, to]
+  );
+  const supplier = useMemo(() => skFlexSummary(app.skflexExpenses, today), [app.skflexExpenses, today]);
+  const cash = useMemo(
+    () => cashPosition(app.payments, app.expenses, app.skflexExpenses, app.settings.openingCashBalance),
+    [app.payments, app.expenses, app.skflexExpenses, app.settings.openingCashBalance]
+  );
+  const periodSupplierCost = useMemo(
+    () => round2(sum(app.skflexExpenses.filter((e) => !e.reversed && within(e.workDate)).map((e) => e.amount))),
+    [app.skflexExpenses, from, to]
+  );
+  const periodSupplierPaid = useMemo(
+    () => round2(sum(supplierPaymentsInRange(app.skflexExpenses, from, to).map((p) => p.amount))),
+    [app.skflexExpenses, from, to]
   );
 
   const products = useMemo(() => productSales(rangeBills), [rangeBills]);
@@ -141,6 +155,23 @@ export function ReportsPage() {
       rows: expenseRows.map((e) => [e.category, pdfMoney(e.amount)]),
       numericColumns: [1],
       summary: [['Total expenses', pdfMoney(expenseSum)]]
+    },
+    {
+      title: 'SK Flex supplier & cash',
+      columns: ['Measure', 'Value'],
+      rows: [
+        ['SK Flex production expenses (period)', pdfMoney(periodSupplierCost)],
+        ['Supplier payments made (period)', pdfMoney(periodSupplierPaid)],
+        ['Supplier outstanding payable (all time)', pdfMoney(supplier.outstanding)],
+        ['Gross margin after SK Flex (period)', pdfMoney(round2(sales - periodSupplierCost))],
+        ['Opening cash', pdfMoney(cash.openingCash)],
+        ['Customer receipts by cash', pdfMoney(cash.cashIn)],
+        ['Customer receipts by bank/UPI', pdfMoney(cash.bankIn)],
+        ['Cash balance (all time)', pdfMoney(cash.cashBalance)],
+        ['Bank/UPI balance (all time)', pdfMoney(cash.bankBalance)],
+        ['Total available', pdfMoney(cash.totalAvailable)]
+      ],
+      numericColumns: [1]
     }
   ];
 
@@ -221,6 +252,24 @@ export function ReportsPage() {
         <StatCard label="Outstanding" value={formatINR(outstanding)} icon={<ReceiptText size={16} />} tone="gold" hint={`${dues.length} customer${dues.length === 1 ? '' : 's'} with a balance`} />
         <StatCard label="Average bill" value={formatINR(rangeBills.length > 0 ? sales / rangeBills.length : 0)} icon={<BarChart3 size={16} />} tone="blue" hint="Sales ÷ invoices" />
       </div>
+
+      <Card
+        title={<span><Truck size={16} style={{ verticalAlign: -3, marginRight: 6 }} />SK Flex supplier &amp; cash position</span>}
+        subtitle="Production costs and real cash movements. Customer receipts and supplier costs stay separate."
+      >
+        <div className="grid grid-3">
+          <StatCard label="SK Flex expenses (period)" value={formatINR(periodSupplierCost)} icon={<Truck size={16} />} tone="red" hint={`${supplier.count} job${supplier.count === 1 ? '' : 's'} on record`} />
+          <StatCard label="Supplier paid (period)" value={formatINR(periodSupplierPaid)} icon={<Wallet size={16} />} tone="green" hint="Only actual SK Flex payments" />
+          <StatCard label="Supplier payable" value={formatINR(supplier.outstanding)} icon={<ReceiptText size={16} />} tone={supplier.outstanding > 0 ? 'gold' : 'green'} hint={`${supplier.unpaidCount} unpaid · ${supplier.partialCount} partial`} />
+          <StatCard label="Gross margin after SK Flex" value={formatINR(round2(sales - periodSupplierCost))} icon={<TrendingUp size={16} />} tone={sales - periodSupplierCost >= 0 ? 'green' : 'red'} hint="Invoice value − SK Flex cost (period)" />
+          <StatCard label="Cash balance" value={formatINR(cash.cashBalance)} icon={<WalletCards size={16} />} tone="brand" hint={`Opening ${formatINR(cash.openingCash)} + cash in − paid out`} />
+          <StatCard label="Bank / UPI balance" value={formatINR(cash.bankBalance)} icon={<WalletCards size={16} />} tone="blue" hint={`Total available ${formatINR(cash.totalAvailable)}`} />
+        </div>
+        <SectionNote tone="info">
+          Creating a SK Flex expense never reduces cash — only a supplier payment does. “Payments received” above remains actual customer receipts
+          and is never reduced by expenses. Cash and Bank/UPI are shown separately; their sum is the total available balance.
+        </SectionNote>
+      </Card>
 
       <Card title="Sales trend" subtitle={trend.length <= 31 ? 'Daily sales in the selected period' : 'Monthly sales trend'}>
         {trend.every((p) => p.value === 0) ? (
@@ -328,7 +377,9 @@ export function ReportsPage() {
       </Card>
 
       <SectionNote tone="info">
-        Profit is an estimate: sales minus the product cost per sq.ft configured in Products &amp; Rates, minus recorded expenses. Frame material cost is not estimated, and no cost is invented when a cost field is left at zero.
+        Profit is an estimate: sales minus the product cost per sq.ft configured in Products &amp; Rates, minus recorded expenses and SK Flex
+        production costs. Gross margin after SK Flex is invoice value minus supplier cost for the period — it is not final net profit when other
+        expenses exist. Frame material cost is not estimated, and no cost is invented when a cost field is left at zero.
       </SectionNote>
     </div>
   );

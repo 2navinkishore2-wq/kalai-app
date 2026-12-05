@@ -91,6 +91,7 @@ export function SettingsPage() {
     if (patternError) return setError(patternError);
     if (!Number.isFinite(draft.invoiceStart) || draft.invoiceStart < 1) return setError('Invoice start number must be 1 or more.');
     if (!Number.isFinite(draft.gstRate) || draft.gstRate < 0 || draft.gstRate > 100) return setError('GST rate must be between 0 and 100.');
+    if (!Number.isFinite(draft.openingCashBalance) || draft.openingCashBalance < 0) return setError('Opening cash balance must be 0 or more.');
     if (draft.access.ownerEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.access.ownerEmail.trim())) return setError('Enter a valid owner email address.');
     if (!isValidUpiId(draft.payment.upiId)) return setError('Enter a valid UPI ID such as name@bank, or leave it blank.');
     if (!isValidBusinessMobile(draft.payment.businessMobile)) return setError('Enter a valid business mobile number, or leave it blank.');
@@ -312,7 +313,20 @@ export function SettingsPage() {
                     <option value="percent">Percentage</option>
                   </Select>
                 </Field>
+                <Field label="Opening cash balance (₹)" hint="Cash on hand before the first recorded transaction">
+                  <Input
+                    type="number"
+                    min={0}
+                    step="any"
+                    value={draft.openingCashBalance ?? 0}
+                    onChange={(e) => update({ openingCashBalance: parseFloat(e.target.value) || 0 })}
+                  />
+                </Field>
               </div>
+              <SectionNote tone="info">
+                Cash balance = opening cash + customer cash receipts − paid shop expenses − actual SK Flex supplier payments. Unpaid expenses and
+                unpaid supplier bills never reduce cash. Bank/UPI receipts are shown separately in Reports.
+              </SectionNote>
             </Card>
 
             <Card title="Invoice numbering" subtitle="Every bill gets a unique number. The counter lives in your account, not in this browser.">

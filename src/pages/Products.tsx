@@ -9,6 +9,7 @@ import { uid } from '../lib/ids';
 import { formatINR } from '../lib/format';
 import { addAudit } from '../services/audit';
 import { Button, Card, ConfirmDialog, Field, Input, Modal, PageHeader, Pill, SectionNote, useToast } from '../components/ui';
+import { SkFlexRatesCard } from '../components/SkFlexRatesCard';
 
 export function ProductsPage() {
   const app = useApp();
@@ -157,6 +158,8 @@ export function ProductsPage() {
       </SectionNote>
 
       <RateBook canEdit={canEdit} />
+
+      <SkFlexRatesCard canEdit={canEdit} />
 
       <div className="grid grid-2" style={{ marginTop: 12 }}>
         {PRODUCT_KEYS.filter((key) => key === 'FRAME').map((key) => {

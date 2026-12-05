@@ -468,6 +468,8 @@ export class FirestoreDataService implements DataService {
         'auditLogs',
         'productConfigs',
         'frameSizes',
+        'skflexRates',
+        'skflexExpenses',
         'settings'
       ]) {
         await this.deleteAllAccountDocs(name);

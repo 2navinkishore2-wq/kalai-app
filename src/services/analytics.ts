@@ -1,4 +1,4 @@
-import type { Bill, Customer, DashboardStats, Expense, Payment, ProductKey, StockTxn, InventoryItem } from '../lib/types';
+import type { Bill, Customer, DashboardStats, Expense, Payment, ProductKey, SkFlexExpense, StockTxn, InventoryItem } from '../lib/types';
 import { addDaysISO, monthKey, parseISO, startOfMonth, todayISO } from '../lib/format';
 import { round2, sum } from '../lib/money';
 
@@ -194,11 +194,21 @@ export function profitEstimate(
   products: { key: ProductKey; purchaseCostPerSqft: number }[],
   expenses: Expense[],
   from: string,
-  to: string
+  to: string,
+  skflexExpenses: SkFlexExpense[] = []
 ) {
   const live = activeBills(bills).filter((b) => b.date >= from && b.date <= to);
   const costMap = new Map(products.map((p) => [p.key, p.purchaseCostPerSqft]));
   const sales = round2(sum(live.map((b) => b.total)));
+  // SK Flex production costs are separate supplier expenses; reversed records
+  // are excluded and this never reads a customer selling rate.
+  const supplierCost = round2(
+    sum(
+      skflexExpenses
+        .filter((e) => !e.reversed && e.workDate >= from && e.workDate <= to)
+        .map((e) => e.amount)
+    )
+  );
   const materialCost = round2(
     sum(
       live.flatMap((b) =>
@@ -210,7 +220,15 @@ export function profitEstimate(
     )
   );
   const expense = expenseTotal(expenses, from, to);
-  return { sales, materialCost, expenses: expense, grossProfit: round2(sales - materialCost), netProfit: round2(sales - materialCost - expense) };
+  return {
+    sales,
+    materialCost,
+    supplierCost,
+    expenses: expense,
+    grossProfit: round2(sales - materialCost),
+    grossMargin: round2(sales - supplierCost),
+    netProfit: round2(sales - materialCost - expense - supplierCost)
+  };
 }
 
 export function outstandingByCustomer(bills: Bill[]) {

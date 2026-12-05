@@ -10,6 +10,13 @@ export interface ExpenseInput {
   date: string;
   method: PaymentMethod;
   notes?: string;
+  /**
+   * Whether the money has actually left the account. New expenses default to
+   * Paid (unchanged shop behaviour); Unpaid means the cost is recorded but the
+   * cash balance is not reduced until it is marked paid.
+   */
+  paymentStatus?: 'paid' | 'unpaid';
+  paidDate?: string;
 }
 
 export function validateExpense(input: ExpenseInput): string | null {
@@ -31,6 +38,8 @@ export async function createExpense(svc: DataService, input: ExpenseInput, user:
     date: input.date,
     method: input.method,
     notes: (input.notes || '').trim(),
+    paymentStatus: input.paymentStatus ?? 'paid',
+    paidDate: input.paymentStatus === 'unpaid' ? '' : input.paidDate || input.date,
     createdAt: now,
     updatedAt: now
   };
@@ -53,7 +62,9 @@ export async function updateExpense(svc: DataService, expense: Expense, input: E
     amount: round2(input.amount),
     date: input.date,
     method: input.method,
-    notes: (input.notes || '').trim()
+    notes: (input.notes || '').trim(),
+    paymentStatus: input.paymentStatus ?? expense.paymentStatus ?? 'paid',
+    paidDate: (input.paymentStatus ?? expense.paymentStatus) === 'unpaid' ? '' : input.paidDate || input.date
   });
   await addAudit(svc, user, {
     entity: 'expense',

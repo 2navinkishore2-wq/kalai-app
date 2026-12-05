@@ -10,6 +10,8 @@ import type {
   InventoryItem,
   Payment,
   ProductConfig,
+  SkFlexExpense,
+  SkFlexRatesConfig,
   StockTxn,
   SyncStatus
 } from '../lib/types';
@@ -19,6 +21,7 @@ import { LocalDataService } from '../services/localService';
 import { normalizeSettings, seedWorkspace } from '../services/seed';
 import { DEFAULT_SETTINGS, FRAME_PRICE_SEED, frameSeedId } from '../lib/constants';
 import { buildProductList } from '../lib/products';
+import { normalizeSkFlexRates, type RawSkFlexRates } from '../lib/skflex';
 import { clearShutdownFlush, registerShutdownFlush } from '../lib/appShutdown';
 
 /** Why the New Bill product list looks the way it does. */
@@ -46,6 +49,8 @@ interface AppStore {
   products: ProductConfig[];
   productConfigState: ProductConfigState;
   frames: FrameSize[];
+  skflexRates: SkFlexRatesConfig;
+  skflexExpenses: SkFlexExpense[];
   settings: BusinessSettings;
   signInGoogle: () => Promise<void>;
   signInDemo: (name: string) => Promise<void>;
@@ -131,6 +136,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const auditLogs = useLive<AuditLog>(service, 'auditLogs');
   const productDocs = useLive<ProductConfig>(service, 'productConfigs');
   const frameDocs = useLive<FrameSize>(service, 'frameSizes');
+  const skflexRateDocs = useLive<{ id: string } & RawSkFlexRates>(service, 'skflexRates');
+  const skflexExpenses = useLive<SkFlexExpense>(service, 'skflexExpenses');
   const settingsDocs = useLive<{ id: string } & Record<string, unknown>>(service, 'settings');
 
   // Always five complete products. A partial/legacy Firestore document can no
@@ -152,6 +159,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const settings = useMemo(
     () => normalizeSettings(settingsDocs.find((d) => d.id === 'business') as unknown as Partial<BusinessSettings>),
     [settingsDocs]
+  );
+
+  // The owner-editable SK Flex expense rate book. Missing documents fall back
+  // to the supplied opening list; the customer selling rates are never used.
+  const skflexRates = useMemo(
+    () => normalizeSkFlexRates(skflexRateDocs.find((d) => d.id === 'rates') as unknown as RawSkFlexRates),
+    [skflexRateDocs]
   );
 
   // First-run seed after authentication (idempotent, per account).
@@ -282,6 +296,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       products,
       productConfigState,
       frames,
+      skflexRates,
+      skflexExpenses,
       settings: settings.id ? settings : { ...DEFAULT_SETTINGS },
       signInGoogle,
       signInDemo,
@@ -310,6 +326,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       products,
       productConfigState,
       frames,
+      skflexRates,
+      skflexExpenses,
       settings,
       signInGoogle,
       signInDemo,

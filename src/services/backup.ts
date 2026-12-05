@@ -11,6 +11,8 @@ export const BACKUP_COLLECTIONS = [
   'auditLogs',
   'productConfigs',
   'frameSizes',
+  'skflexRates',
+  'skflexExpenses',
   'settings'
 ] as const;
 

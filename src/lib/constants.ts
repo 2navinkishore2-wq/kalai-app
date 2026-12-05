@@ -187,6 +187,7 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
   inventoryEnabled: false,
   allowNegativeStock: false,
   lowStockAlerts: true,
+  openingCashBalance: 0,
   access: DEFAULT_ACCESS
 };
 

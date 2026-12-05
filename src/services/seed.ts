@@ -13,6 +13,7 @@ import { buildProductList, productKeyFromDoc, type RawProduct } from '../lib/pro
 import type { BusinessSettings, FrameSize, ProductConfig } from '../lib/types';
 import type { DataService } from './data';
 import { migrateProductConfigs } from './products';
+import { ensureSkFlexRates } from './skflex';
 
 function iso(): string {
   return new Date().toISOString();
@@ -101,6 +102,11 @@ export async function seedWorkspace(svc: DataService, email?: string | null): Pr
     });
   }
 
+  // The owner's SK Flex expense rate list is created once per workspace with
+  // its supplied opening values. An existing (possibly edited) book is never
+  // overwritten, and customer selling rates are never used as a fallback.
+  await ensureSkFlexRates(svc);
+
   const productDocs = (await svc.query<ProductConfig>('productConfigs')) as unknown as RawProduct[];
   await ensureProductConfigs(svc, productDocs);
   // Versioned, idempotent repair of older product records (missing activation
@@ -141,6 +147,7 @@ export function normalizeSettings(doc?: (Partial<BusinessSettings> & { id?: stri
       showLogos: rawPayment.showLogos !== false,
       qrImage: typeof rawPayment.qrImage === 'string' ? rawPayment.qrImage : DEFAULT_PAYMENT_DETAILS.qrImage
     },
+    openingCashBalance: Number.isFinite(Number(doc?.openingCashBalance)) ? Number(doc?.openingCashBalance) : 0,
     access: {
       ...DEFAULT_ACCESS,
       ...(doc?.access || {}),
